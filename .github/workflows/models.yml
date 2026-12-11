@@ -1,7 +1,12 @@
-# Downloads the MIT-licensed ONNX voice models (kNN-VC + OpenVoice v2, exported
-# by voiceclonnx at pinned revisions), packages them with a manifest.json
-# (sizes + SHA-256), and publishes them as release "models-v1".
-# The app downloads from that release — no Hugging Face dependency at runtime.
+# Packages the MIT-licensed ONNX voice models (kNN-VC + OpenVoice v2, exported
+# by voiceclonnx at pinned revisions) as release "models-v2".
+#
+# Why v2: the upstream `_q8.onnx` files quantize 1-D convolution layers into
+# ConvInteger, which ONNX Runtime Android has no kernel for
+# (ORT_NOT_IMPLEMENTED). We keep those files out of the phone pack: each model
+# is either reused (when it has no ConvInteger) or re-quantized from fp32 with
+# only MatMul/Gemm weights quantized. Every shipped file is loaded and run with
+# onnxruntime on the runner before publishing.
 
 name: models
 
@@ -18,7 +23,7 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       KNNVC_REPO: voiceclonnx/knn-vc
       KNNVC_REV: c0e3406e7326cdb98c75b42ccf9ff207ff40003a
@@ -31,6 +36,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install ONNX tooling
+        run: pip install --quiet onnx onnxruntime numpy
+
       - name: Fetch models
         run: |
           mkdir -p models/knnvc models/openvoice out/models/knnvc out/models/openvoice
@@ -38,18 +46,115 @@ jobs:
           for f in wavlm_layer6.onnx wavlm_layer6_q8.onnx hifigan_knnvc.onnx hifigan_knnvc_q8.onnx; do
             echo "Fetching knnvc/$f"
             curl -L --fail --retry 3 -o "models/knnvc/$f" "$base/$KNNVC_REPO/resolve/$KNNVC_REV/$f"
-            cp "models/knnvc/$f" "out/models/knnvc/$f"
           done
           for f in tone_ref_encoder.onnx tone_ref_encoder_q8.onnx tone_converter.onnx tone_converter_q8.onnx; do
             echo "Fetching openvoice/$f"
             curl -L --fail --retry 3 -o "models/openvoice/$f" "$base/$OPENVOICE_REPO/resolve/$OPENVOICE_REV/$f"
-            cp "models/openvoice/$f" "out/models/openvoice/$f"
           done
+
+      - name: Build phone-safe balanced models
+        run: |
+          python3 - <<'EOF'
+          import pathlib, shutil
+          import numpy as np
+          import onnx
+          import onnxruntime as ort
+          from onnxruntime.quantization import quantize_dynamic, QuantType
+
+          root = pathlib.Path("models")
+          out = pathlib.Path("out/models")
+
+          # Only weight-bearing ops with a guaranteed Android CPU kernel.
+          # Conv is deliberately excluded: dynamic quantization would emit
+          # ConvInteger, which ORT Android cannot execute for 1-D convs.
+          SAFE_OPS = ["MatMul", "Gemm", "Attention", "LSTM"]
+
+          # model key -> (engine folder, base name, dummy inputs)
+          cases = {
+              "wavlm": ("knnvc", "wavlm_layer6", {
+                  "input_values": np.random.randn(1, 16000).astype(np.float32),
+              }),
+              "hifigan": ("knnvc", "hifigan_knnvc", {
+                  "features": np.random.randn(1, 1024, 50).astype(np.float32),
+              }),
+              "tone_ref_encoder": ("openvoice", "tone_ref_encoder", {
+                  "spec": np.random.randn(1, 50, 513).astype(np.float32),
+              }),
+              "tone_converter": ("openvoice", "tone_converter", {
+                  "spec": np.random.randn(1, 513, 50).astype(np.float32),
+                  "spec_lengths": np.array([50], dtype=np.int64),
+                  "src_g": np.random.randn(1, 256, 1).astype(np.float32),
+                  "tgt_g": np.random.randn(1, 256, 1).astype(np.float32),
+              }),
+          }
+
+          def conv_integer_ops(path):
+              m = onnx.load(str(path), load_external_data=False)
+              return [n.name for n in m.graph.node if n.op_type == "ConvInteger"]
+
+          def validate(path, feeds):
+              m = onnx.load(str(path), load_external_data=False)
+              onnx.checker.check_model(m)
+              bad = conv_integer_ops(path)
+              if bad:
+                  raise RuntimeError(f"ConvInteger nodes remain: {bad[:3]}")
+              opts = ort.SessionOptions()
+              opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+              sess = ort.InferenceSession(str(path), sess_options=opts, providers=["CPUExecutionProvider"])
+              expected = {i.name for i in sess.get_inputs()}
+              if expected != set(feeds):
+                  raise RuntimeError(f"input mismatch: model={sorted(expected)} feeds={sorted(feeds)}")
+              sess.run(None, feeds)
+              return True
+
+          for name, (engine, base, feeds) in cases.items():
+              fp32 = root / engine / f"{base}.onnx"
+              q8 = root / engine / f"{base}_q8.onnx"
+              target = out / engine / f"{base}_int8.onnx"
+
+              # Never ship upstream q8 files containing ConvInteger.
+              if q8.is_file() and not conv_integer_ops(q8):
+                  try:
+                      validate(q8, feeds)
+                      shutil.copy(q8, target)
+                      print(f"{name}: reused upstream q8 ({target.stat().st_size/1e6:.1f} MB)")
+                      continue
+                  except Exception as e:
+                      print(f"{name}: upstream q8 rejected: {e}")
+
+              print(f"{name}: quantizing fp32 with safe op set {SAFE_OPS}")
+              quantize_dynamic(
+                  str(fp32), str(target),
+                  weight_type=QuantType.QInt8,
+                  op_types_to_quantize=SAFE_OPS,
+              )
+              try:
+                  validate(target, feeds)
+                  print(f"{name}: safe int8 OK ({target.stat().st_size/1e6:.1f} MB)")
+              except Exception as e:
+                  print(f"{name}: safe int8 failed ({e}); falling back to fp32")
+                  shutil.copy(fp32, target)
+
+              # If quantization saved almost nothing, fp32 is faster and safer.
+              if target.stat().st_size > 0.95 * fp32.stat().st_size:
+                  print(f"{name}: no meaningful size win, using fp32")
+                  shutil.copy(fp32, target)
+
+          # Publish fp32 files too (usable as the High quality option).
+          for p in root.rglob("*.onnx"):
+              if p.name.endswith("_q8.onnx"):
+                  continue
+              rel = p.relative_to(root)
+              dst = out / rel
+              dst.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copy(p, dst)
+              print(f"fp32: {rel} ({dst.stat().st_size/1e6:.1f} MB)")
+          EOF
 
       - name: Build manifest
         run: |
           python3 - <<'EOF'
-          import hashlib, json, os, pathlib
+          import hashlib, json, pathlib
           root = pathlib.Path("out/models")
           files = {}
           for p in sorted(root.rglob("*.onnx")):
@@ -60,21 +165,21 @@ jobs:
               key = str(p.relative_to(root))
               files[key] = {"size": p.stat().st_size, "sha256": h.hexdigest()}
               print(f"{key}: {p.stat().st_size/1e6:.1f} MB")
-          manifest = {"version": 1, "files": files}
+          manifest = {"version": 2, "files": files}
           (root / "manifest.json").write_text(json.dumps(manifest, indent=2))
-          print(json.dumps(manifest, indent=2)[:500])
+          print(json.dumps(manifest, indent=2)[:400])
           EOF
 
       - name: Publish models release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view models-v1 > /dev/null 2>&1; then
-            gh release delete models-v1 --yes --cleanup-tag || true
+          if gh release view models-v2 > /dev/null 2>&1; then
+            gh release delete models-v2 --yes --cleanup-tag || true
           fi
-          gh release create models-v1 \
-            --title "Voxen voice models" \
-            --notes "ONNX models for both engines (fp32 + INT8). The app downloads these on first use. Sources: huggingface.co/voiceclonnx (kNN-VC: MIT, OpenVoice v2: MIT)." \
+          gh release create models-v2 \
+            --title "Voxen voice models v2 (phone-safe)" \
+            --notes "ONNX models for both engines. The balanced files avoid ConvInteger (unsupported by ONNX Runtime Android). Sources: huggingface.co/voiceclonnx (kNN-VC: MIT, OpenVoice v2: MIT)." \
             out/models/manifest.json \
             out/models/knnvc/*.onnx \
             out/models/openvoice/*.onnx

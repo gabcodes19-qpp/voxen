@@ -23,7 +23,7 @@ enum class EngineId(
 }
 
 enum class Quality(val suffix: String, val label: String) {
-    INT8("_q8", "Balanced (INT8)"),
+    INT8("_int8", "Balanced (recommended)"),
     FP32("", "High quality (FP32)"),
 }
 

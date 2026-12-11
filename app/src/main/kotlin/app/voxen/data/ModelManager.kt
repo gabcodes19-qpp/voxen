@@ -13,12 +13,17 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
- * ONNX models live in our own GitHub release ("models-v1") so the app is
+ * ONNX models live in our own GitHub release ("models-v2") so the app is
  * self-contained: one manifest + one download per file, verified by SHA-256.
+ *
+ * v2 replaces the upstream `_q8` files: those quantized the 1-D convolution
+ * layers to ConvInteger, a kernel ONNX Runtime Android cannot execute
+ * (ORT_NOT_IMPLEMENTED). The v2 "balanced" files only quantize MatMul/Gemm, so
+ * every op in them has a phone kernel.
  */
 object ModelManager {
 
-    const val BASE_URL = "https://github.com/gabcodes19-qpp/voxen/releases/download/models-v1"
+    const val BASE_URL = "https://github.com/gabcodes19-qpp/voxen/releases/download/models-v2"
     const val MANIFEST = "manifest.json"
 
     @Serializable
@@ -147,6 +152,29 @@ object ModelManager {
                     val f = file(context, engine, quality, name)
                     if (f.isFile && !wanted) f.delete()
                 }
+            }
+        }
+    }
+
+    /**
+     * Removes leftovers from older model packs (the broken v1 `_q8.onnx` files
+     * and interrupted `.part` downloads). Called once at app start, so an
+     * updated app reclaims the space instead of keeping unusable models.
+     */
+    fun purgeLegacy(context: Context) {
+        val dir = modelsDir(context)
+        if (!dir.isDirectory) return
+        val keep = HashSet<String>()
+        EngineId.entries.forEach { engine ->
+            Quality.entries.forEach { quality ->
+                filesFor(engine, quality).forEach { name ->
+                    keep.add(file(context, engine, quality, name).absolutePath)
+                }
+            }
+        }
+        dir.walkTopDown().forEach { f ->
+            if (f.isFile && (f.name.endsWith(".part") || (f.extension == "onnx" && f.absolutePath !in keep))) {
+                f.delete()
             }
         }
     }
