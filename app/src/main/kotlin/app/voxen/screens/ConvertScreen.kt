@@ -41,9 +41,11 @@ import app.voxen.engine.OpenVoiceEngine
 import app.voxen.engine.VoxenEngine
 import app.voxen.ui.GroupRow
 import app.voxen.ui.GroupedSection
+import app.voxen.ui.HorizontalDividerRow
 import app.voxen.ui.LargeTitle
 import app.voxen.ui.ProgressRing
 import app.voxen.ui.VoxButton
+import app.voxen.ui.VoxGradientButton
 import app.voxen.ui.formatDuration
 import app.voxen.ui.vox
 import java.io.File
@@ -242,7 +244,7 @@ fun ConvertScreen(onGoVoices: () -> Unit) {
                 }
             }
         } else {
-            VoxButton(
+            VoxGradientButton(
                 text = "Make it sound like ${voice?.name ?: "me"}",
                 enabled = voice != null && sourceUri != null,
                 onClick = { startConversion() },
@@ -310,12 +312,4 @@ fun ConvertScreen(onGoVoices: () -> Unit) {
             )
         }
     }
-}
-
-@Composable
-fun HorizontalDividerRow() {
-    Box(
-        Modifier.padding(start = 58.dp).fillMaxWidth().height(1.dp)
-            .background(vox().border)
-    )
 }

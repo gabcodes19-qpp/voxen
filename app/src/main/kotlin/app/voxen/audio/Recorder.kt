@@ -38,7 +38,8 @@ object Recorder {
             record.release()
             throw RecordingException("Couldn't open the microphone. Check that Voxen has mic permission, then try again.")
         }
-        if (record.startRecording() != AudioRecord.RECORDSTATE_RECORDING) {
+        record.startRecording()
+        if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
             record.release()
             throw RecordingException("Couldn't start recording — another app may be using the microphone.")
         }
