@@ -3,9 +3,13 @@ package app.voxen
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -24,6 +28,8 @@ import app.voxen.screens.ConvertScreen
 import app.voxen.screens.LibraryScreen
 import app.voxen.screens.SettingsScreen
 import app.voxen.screens.VoicesScreen
+import app.voxen.ui.LiveWaveform
+import app.voxen.ui.RecDot
 import app.voxen.ui.VoxenTheme
 import app.voxen.ui.vox
 
@@ -65,39 +71,84 @@ private fun VoxenApp() {
 
     Column(Modifier.fillMaxSize().background(p.background)) {
         Box(Modifier.weight(1f)) {
-            when (tab) {
-                Tab.CONVERT -> ConvertScreen(onGoVoices = { tab = Tab.VOICES })
-                Tab.VOICES -> VoicesScreen()
-                Tab.LIBRARY -> LibraryScreen()
-                Tab.SETTINGS -> SettingsScreen()
+            Crossfade(targetState = tab, animationSpec = tween(220), label = "tab") { current ->
+                when (current) {
+                    Tab.CONVERT -> ConvertScreen(onGoVoices = { tab = Tab.VOICES })
+                    Tab.VOICES -> VoicesScreen()
+                    Tab.LIBRARY -> LibraryScreen()
+                    Tab.SETTINGS -> SettingsScreen()
+                }
             }
         }
-        // iOS-style bottom tab bar.
-        Row(
+        // iOS-style bottom tab bar, with an app-wide live recording strip.
+        Column(
             Modifier.fillMaxWidth()
                 .background(p.card)
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+                .windowInsetsPadding(WindowInsets.navigationBars),
         ) {
-            Tab.entries.forEach { t ->
-                val selected = tab == t
-                Column(
-                    Modifier.weight(1f).clickable { tab = t },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+            if (RecBus.isRecording) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .background(p.danger.copy(alpha = 0.08f))
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Icon(
-                        t.icon, t.label,
-                        Modifier.size(24.dp),
-                        tint = if (selected) p.accent else p.textMuted,
+                    RecDot(Modifier.size(8.dp))
+                    Text(
+                        "Recording",
+                        color = p.danger, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.5.sp,
                     )
                     Text(
-                        t.label,
-                        fontSize = 10.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) p.accent else p.textMuted,
+                        "%.1f s".format(RecBus.elapsedMs / 1000f),
+                        color = p.danger, fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
                     )
+                    LiveWaveform(
+                        RecBus.recentLevels.toList(),
+                        Modifier.weight(1f).height(18.dp),
+                        color = p.danger,
+                    )
+                    Text("Stay here", color = p.textMuted, fontSize = 11.sp)
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                Tab.entries.forEach { t ->
+                    val selected = tab == t
+                    val tint = if (selected) p.accent else p.textMuted
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .clickable(enabled = !RecBus.isRecording) { tab = t }
+                            .padding(vertical = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .background(
+                                    if (selected) p.accent.copy(alpha = 0.13f) else androidx.compose.ui.graphics.Color.Transparent,
+                                    RoundedCornerShape(10.dp),
+                                )
+                                .padding(horizontal = 12.dp, vertical = 2.dp),
+                        ) {
+                            Icon(
+                                t.icon, t.label,
+                                Modifier.size(23.dp),
+                                tint = tint,
+                            )
+                        }
+                        Text(
+                            t.label,
+                            fontSize = 10.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = tint,
+                        )
+                    }
                 }
             }
         }

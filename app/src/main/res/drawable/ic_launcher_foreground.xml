@@ -1,23 +1,52 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Sound bars -->
+
+    <!-- The Voxen mark: a bold V drawn like a voice waveform, with a live spark. -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M33,46h5v16h-5z" />
+        android:pathData="M35,36 L54,72 L73,36"
+        android:strokeWidth="10"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="35"
+                android:startY="36"
+                android:endX="54"
+                android:endY="72"
+                android:startColor="#FFFFFF"
+                android:endColor="#C9DEFF" />
+        </aapt:attr>
+    </path>
+
+    <!-- Spark: "voice is live". -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M43,38h5v32h-5z" />
+        android:fillColor="#7DE2FF"
+        android:pathData="M54,26m-4.5,0a4.5,4.5 0,1 1,9 0a4.5,4.5 0,1 1,-9 0" />
+
+    <!-- Halo around the spark. -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M53,30h5v48h-5z" />
+        android:fillColor="#7DE2FF"
+        android:fillAlpha="0.25"
+        android:pathData="M54,26m-8,0a8,8 0,1 1,16 0a8,8 0,1 1,-16 0" />
+
+    <!-- Tiny side ripples — sound leaving the mark. -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M63,38h5v32h-5z" />
+        android:pathData="M25,48 L25,60"
+        android:strokeColor="#FFFFFF"
+        android:strokeAlpha="0.55"
+        android:strokeWidth="4"
+        android:strokeLineCap="round" />
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M73,46h5v16h-5z" />
+        android:pathData="M83,48 L83,60"
+        android:strokeColor="#FFFFFF"
+        android:strokeAlpha="0.55"
+        android:strokeWidth="4"
+        android:strokeLineCap="round" />
 </vector>

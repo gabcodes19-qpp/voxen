@@ -2,18 +2,25 @@ package app.voxen.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -81,6 +88,18 @@ fun GroupRow(
     }
 }
 
+/** Hairline divider inset past the row icon, iOS grouped-list style. */
+@Composable
+fun HorizontalDividerRow() {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 58.dp, end = 16.dp)
+            .height(0.5.dp)
+            .background(vox().textMuted.copy(alpha = 0.25f)),
+    )
+}
+
 @Composable
 fun VoxButton(
     text: String,
@@ -138,4 +157,80 @@ fun ProgressRing(
 fun formatDuration(ms: Long): String {
     val total = ms / 1000
     return "%d:%02d".format(total / 60, total % 60)
+}
+
+/** The Voxen signature gradient — blue to violet, used for hero moments. */
+val VoxGradient = Brush.linearGradient(listOf(Color(0xFF0A84FF), Color(0xFF5E5CE6), Color(0xFFBF5AF2)))
+
+/** Primary action with the signature gradient and a springy press. */
+@Composable
+fun VoxGradientButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val p = vox()
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed) 0.97f else 1f,
+        label = "press",
+    )
+    Box(
+        modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .fillMaxWidth()
+            .height(54.dp)
+            .background(
+                if (enabled) VoxGradient else Brush.linearGradient(
+                    listOf(Color(0xFF0A84FF).copy(alpha = 0.35f), Color(0xFF5E5CE6).copy(alpha = 0.35f)),
+                ),
+                RoundedCornerShape(16.dp),
+            )
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Scrolling live level meter — feeds from the mic during recording. */
+@Composable
+fun LiveWaveform(
+    levels: List<Float>,
+    modifier: Modifier = Modifier,
+    color: Color = vox().accent,
+) {
+    androidx.compose.foundation.Canvas(modifier) {
+        if (levels.isEmpty()) return@Canvas
+        val n = levels.size
+        val slot = size.width / n
+        levels.forEachIndexed { i, l ->
+            val h = (0.04f + 0.96f * l.coerceIn(0f, 1f)) * size.height
+            drawRoundRect(
+                color = color.copy(alpha = 0.35f + 0.65f * l.coerceIn(0f, 1f)),
+                topLeft = Offset(i * slot, (size.height - h) / 2f),
+                size = Size(slot * 0.62f, h),
+                cornerRadius = CornerRadius(slot * 0.31f, slot * 0.31f),
+            )
+        }
+    }
+}
+
+/** Small pulsing red dot — "recording is live". */
+@Composable
+fun RecDot(modifier: Modifier = Modifier, color: Color = vox().danger) {
+    val alpha by androidx.compose.animation.core.rememberInfiniteTransition(label = "rec").animateFloat(
+        initialValue = 1f,
+        targetValue = 0.25f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = androidx.compose.animation.core.tween(600),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse,
+        ),
+        label = "recAlpha",
+    )
+    androidx.compose.foundation.Canvas(modifier) {
+        drawCircle(color.copy(alpha = alpha))
+    }
 }
