@@ -13,8 +13,8 @@ android {
         applicationId = "app.voxen"
         minSdk = 29
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.2.1"
     }
 
     // Release signing is supplied by CI through env vars (never commit a key).

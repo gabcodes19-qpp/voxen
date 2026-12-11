@@ -92,6 +92,7 @@ fun SettingsScreen() {
             EngineId.entries.forEachIndexed { index, e ->
                 if (index > 0) HorizontalDividerRow()
                 val missing = missingBytes(e, Prefs.quality)
+                val ready = ModelManager.isReady(context, e, Prefs.quality)
                 if (downloadingEngine == e) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         Text("Downloading ${e.label}… ${(downloadProgress * 100).toInt()}%",
@@ -101,10 +102,10 @@ fun SettingsScreen() {
                             Box(Modifier.fillMaxWidth(downloadProgress).fillMaxHeight().background(p.accent))
                         }
                     }
-                } else if (missing > 0) {
+                } else if (!ready) {
                     GroupRow(
                         title = "${e.label} · ${Prefs.quality.label}",
-                        subtitle = "${fmtBytes(missing)} to download",
+                        subtitle = if (missing > 0) "${fmtBytes(missing)} to download" else "Tap to download",
                         icon = DownloadIcon,
                         onClick = {
                             if (downloadingEngine == null) {
@@ -130,7 +131,7 @@ fun SettingsScreen() {
                 } else {
                     GroupRow(
                         title = "${e.label} · ready",
-                        subtitle = "INT8 on device · nothing to do",
+                        subtitle = "Phone-optimized · nothing to do",
                     ) {
                         Icon(Icons.Default.Check, null, tint = p.success)
                     }

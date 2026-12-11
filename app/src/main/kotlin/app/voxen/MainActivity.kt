@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -22,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.voxen.data.ModelManager
 import app.voxen.data.Prefs
 import app.voxen.data.Update
 import app.voxen.screens.ConvertScreen
@@ -32,6 +34,8 @@ import app.voxen.ui.LiveWaveform
 import app.voxen.ui.RecDot
 import app.voxen.ui.VoxenTheme
 import app.voxen.ui.vox
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private enum class Tab(val label: String, val icon: ImageVector) {
     CONVERT("Convert", SwapIcon),
@@ -61,6 +65,8 @@ private fun VoxenApp() {
     // Update check — same release feed that ships the models.
     var update by remember { mutableStateOf<Update.Latest?>(null) }
     LaunchedEffect(Unit) {
+        // Drop the old, broken `_q8` model pack in the background.
+        withContext(Dispatchers.IO) { ModelManager.purgeLegacy(context) }
         if (System.currentTimeMillis() - Prefs.lastUpdateCheckMs > 12 * 3600 * 1000L) {
             Prefs.lastUpdateCheckMs = System.currentTimeMillis()
             Prefs.save(context)
@@ -80,7 +86,8 @@ private fun VoxenApp() {
                 }
             }
         }
-        // iOS-style bottom tab bar, with an app-wide live recording strip.
+        // iOS-style bottom tab bar, with an app-wide live work strip.
+        val locked = RecBus.isRecording || WorkBus.isConverting
         Column(
             Modifier.fillMaxWidth()
                 .background(p.card)
@@ -112,6 +119,40 @@ private fun VoxenApp() {
                     )
                     Text("Stay here", color = p.textMuted, fontSize = 11.sp)
                 }
+            } else if (WorkBus.isConverting) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .background(p.accent.copy(alpha = 0.08f))
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                        color = p.accent,
+                    )
+                    Text(
+                        "Converting",
+                        color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        "${(WorkBus.progress * 100).toInt()}%",
+                        color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                    )
+                    Box(
+                        Modifier.weight(1f).height(4.dp)
+                            .background(p.accent.copy(alpha = 0.18f), RoundedCornerShape(2.dp)),
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(WorkBus.progress.coerceIn(0.02f, 1f))
+                                .fillMaxHeight()
+                                .background(p.accent, RoundedCornerShape(2.dp)),
+                        )
+                    }
+                    Text(WorkBus.label, color = p.textMuted, fontSize = 11.sp)
+                }
             }
             Row(
                 Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp),
@@ -123,7 +164,7 @@ private fun VoxenApp() {
                     Column(
                         Modifier
                             .weight(1f)
-                            .clickable(enabled = !RecBus.isRecording) { tab = t }
+                            .clickable(enabled = !locked) { tab = t }
                             .padding(vertical = 2.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(2.dp),
