@@ -82,7 +82,7 @@ class KnnVcEngine(private val context: Context, private val quality: Quality) : 
         val input = FloatArray(audio.size) { audio[it] }
         OnnxTensor.createTensor(env, FloatBuffer.wrap(input), longArrayOf(1L, audio.size.toLong())).use { t ->
             s.run(mapOf("input_values" to t)).use { results ->
-                val out = results.get(0).get() as OnnxTensor
+                val out = results.firstOrNull()?.value as? OnnxTensor ?: error("WavLM returned no output")
                 val shape = out.info.shape // (1, frames, 1024)
                 val frames = shape[1].toInt()
                 val buf = out.floatBuffer
@@ -204,7 +204,7 @@ class KnnVcEngine(private val context: Context, private val quality: Quality) : 
             }
             OnnxTensor.createTensor(env, FloatBuffer.wrap(input), longArrayOf(1L, 1024L, n.toLong())).use { t ->
                 s.run(mapOf("features" to t)).use { results ->
-                    val out = results.get(0).get() as OnnxTensor
+                    val out = results.firstOrNull()?.value as? OnnxTensor ?: error("HiFi-GAN returned no output")
                     val shape = out.info.shape // (1, 1, samples)
                     val len = shape[2].toInt()
                     val wav = FloatArray(len)
@@ -285,7 +285,7 @@ class OpenVoiceEngine(private val context: Context, private val quality: Quality
         val s = refEnc ?: error("Reference encoder not loaded")
         OnnxTensor.createTensor(env, FloatBuffer.wrap(spec.flatTx513), longArrayOf(1L, spec.frames.toLong(), 513L)).use { t ->
             s.run(mapOf("spec" to t)).use { results ->
-                val out = results.get(0).get() as OnnxTensor
+                val out = results.firstOrNull()?.value as? OnnxTensor ?: error("Reference encoder returned no output")
                 val shape = out.info.shape // (1, 256)
                 val flat = FloatArray(shape[1].toInt())
                 out.floatBuffer.get(flat)
@@ -311,7 +311,7 @@ class OpenVoiceEngine(private val context: Context, private val quality: Quality
                             "src_g" to tSrc,
                             "tgt_g" to tTgt,
                         )).use { results ->
-                            val out = results.get(0).get() as OnnxTensor
+                            val out = results.firstOrNull()?.value as? OnnxTensor ?: error("Converter returned no output")
                             val shape = out.info.shape // (1, 1, samples)
                             val len = shape[2].toInt()
                             val wav = FloatArray(len)

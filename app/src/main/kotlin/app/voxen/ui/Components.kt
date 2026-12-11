@@ -84,11 +84,11 @@ fun GroupRow(
 @Composable
 fun VoxButton(
     text: String,
-    onClick: () -> Unit,
     modifier: Modifier = Modifier,
     primary: Boolean = true,
     enabled: Boolean = true,
     danger: Boolean = false,
+    onClick: () -> Unit,
 ) {
     val p = vox()
     val bg = when {

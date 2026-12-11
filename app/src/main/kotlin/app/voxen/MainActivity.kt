@@ -31,7 +31,7 @@ private enum class Tab(val label: String, val icon: ImageVector) {
     CONVERT("Convert", SwapIcon),
     VOICES("Voices", WaveIcon),
     LIBRARY("Library", NoteIcon),
-    SETTINGS("Settings", androidx.compose.material.icons.Icons.Default.Settings),
+    SETTINGS("Settings", SettingsIcon),
 }
 
 class MainActivity : ComponentActivity() {
