@@ -84,7 +84,9 @@ object ModelManager {
                 onFile(index + 1, names.size, meta.size, meta.size)
                 return@forEachIndexed
             }
-            val url = "$BASE_URL/$key"
+            // Release assets are flat — the engine prefix exists only in the
+            // manifest keys and in the on-device folder layout.
+            val url = "$BASE_URL/$name"
             val conn = URL(url).openConnection() as HttpURLConnection
             conn.connectTimeout = 15_000
             conn.readTimeout = 60_000
