@@ -1,0 +1,80 @@
+# Downloads the MIT-licensed ONNX voice models (kNN-VC + OpenVoice v2, exported
+# by voiceclonnx at pinned revisions), packages them with a manifest.json
+# (sizes + SHA-256), and publishes them as release "models-v1".
+# The app downloads from that release — no Hugging Face dependency at runtime.
+
+name: models
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: models
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      KNNVC_REPO: voiceclonnx/knn-vc
+      KNNVC_REV: c0e3406e7326cdb98c75b42ccf9ff207ff40003a
+      OPENVOICE_REPO: voiceclonnx/openvoice-v2
+      OPENVOICE_REV: 34d010c192c97f763207f488f6057fd07fee42ad
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch models
+        run: |
+          mkdir -p models/knnvc models/openvoice out/models/knnvc out/models/openvoice
+          base="https://huggingface.co"
+          for f in wavlm_layer6.onnx wavlm_layer6_q8.onnx hifigan_knnvc.onnx hifigan_knnvc_q8.onnx; do
+            echo "Fetching knnvc/$f"
+            curl -L --fail --retry 3 -o "models/knnvc/$f" "$base/$KNNVC_REPO/resolve/$KNNVC_REV/$f"
+            cp "models/knnvc/$f" "out/models/knnvc/$f"
+          done
+          for f in tone_ref_encoder.onnx tone_ref_encoder_q8.onnx tone_converter.onnx tone_converter_q8.onnx; do
+            echo "Fetching openvoice/$f"
+            curl -L --fail --retry 3 -o "models/openvoice/$f" "$base/$OPENVOICE_REPO/resolve/$OPENVOICE_REV/$f"
+            cp "models/openvoice/$f" "out/models/openvoice/$f"
+          done
+
+      - name: Build manifest
+        run: |
+          python3 - <<'EOF'
+          import hashlib, json, os, pathlib
+          root = pathlib.Path("out/models")
+          files = {}
+          for p in sorted(root.rglob("*.onnx")):
+              h = hashlib.sha256()
+              with p.open("rb") as fh:
+                  for chunk in iter(lambda: fh.read(1 << 20), b""):
+                      h.update(chunk)
+              key = str(p.relative_to(root))
+              files[key] = {"size": p.stat().st_size, "sha256": h.hexdigest()}
+              print(f"{key}: {p.stat().st_size/1e6:.1f} MB")
+          manifest = {"version": 1, "files": files}
+          (root / "manifest.json").write_text(json.dumps(manifest, indent=2))
+          print(json.dumps(manifest, indent=2)[:500])
+          EOF
+
+      - name: Publish models release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view models-v1 > /dev/null 2>&1; then
+            gh release delete models-v1 --yes --cleanup-tag || true
+          fi
+          gh release create models-v1 \
+            --title "Voxen voice models" \
+            --notes "ONNX models for both engines (fp32 + INT8). The app downloads these on first use. Sources: huggingface.co/voiceclonnx (kNN-VC: MIT, OpenVoice v2: MIT)." \
+            out/models/manifest.json \
+            out/models/knnvc/*.onnx \
+            out/models/openvoice/*.onnx

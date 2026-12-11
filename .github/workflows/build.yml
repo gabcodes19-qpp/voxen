@@ -1,0 +1,71 @@
+# Voxen APK builds. Tag v* → signed release APK attached to a GitHub release.
+# Manual dispatch builds an unsigned APK artifact for testing.
+
+name: build
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Assemble release APK
+        env:
+          VOXEN_KEYSTORE: ${{ runner.temp }}/release.keystore
+          VOXEN_KEYSTORE_PASSWORD: ${{ secrets.VOXEN_KEYSTORE_PASSWORD }}
+          VOXEN_KEY_ALIAS: ${{ secrets.VOXEN_KEY_ALIAS }}
+          VOXEN_KEY_PASSWORD: ${{ secrets.VOXEN_KEY_PASSWORD }}
+        run: |
+          if [ -n "$VOXEN_KEYSTORE_PASSWORD" ]; then
+            echo "${{ secrets.VOXEN_KEYSTORE_B64 }}" | base64 -d > "$VOXEN_KEYSTORE"
+          fi
+          ./gradlew --no-daemon :app:assembleRelease
+
+      - name: Collect APK
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/release/*.apk out/
+
+      - name: Upload build artifact
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: voxen-apk
+          path: out/*.apk
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          APK=$(ls out/*.apk | head -n 1)
+          cp "$APK" "out/Voxen-${TAG}.apk"
+          gh release create "$TAG" \
+            --title "Voxen ${TAG}" \
+            --notes "Offline voice cloning on your phone.
+
+          - **Voxen-${TAG}.apk** — install directly (allow installs from this source).
+          - First launch: Settings → download the voice models (they run fully offline afterwards).
+          - Record 10 s of your voice, attach any mp3, and make it sound like you." \
+            "out/Voxen-${TAG}.apk"
