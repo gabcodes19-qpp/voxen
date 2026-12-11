@@ -23,6 +23,7 @@ import app.voxen.data.Store
 import app.voxen.engine.EngineId
 import app.voxen.ui.GroupRow
 import app.voxen.ui.GroupedSection
+import app.voxen.ui.HorizontalDividerRow
 import app.voxen.ui.LargeTitle
 import app.voxen.ui.formatDuration
 import app.voxen.ui.vox
